@@ -1,6 +1,7 @@
 """Training, validation, prediction and plots without notebook dependencies."""
 
 import csv
+import math
 import time
 from pathlib import Path
 
@@ -48,7 +49,22 @@ def evaluate(model, batches, device):
     return dict(bce=total_loss / pixels, metrics=metrics.compute())
 
 
+def segmentation_loss(logits, labels, dice_weight):
+    """Return optimization objective and unweighted BCE for comparable curves."""
+    bce = F.binary_cross_entropy_with_logits(logits, labels)
+    if dice_weight == 0:
+        return bce, bce.detach()
+    # Pool pixels within a batch, as for the validation Dice tally.
+    prob = logits.sigmoid()
+    overlap = (prob * labels).sum()
+    dice_loss = 1 - (2 * overlap + 1e-6) / (prob.sum() + labels.sum() + 1e-6)
+    return bce + dice_weight * dice_loss, bce.detach()
+
+
 def train(config):
+    dice_weight = config.get("dice_weight", 0.0)
+    if not math.isfinite(dice_weight) or dice_weight < 0:
+        raise ValueError("dice_weight must be finite and nonnegative")
     if config["epochs"] < 1 or config["batch_size"] < 1 or config["threads"] < 1:
         raise ValueError("epochs, batch_size and threads must be positive")
     if config["learning_rate"] <= 0 or config["adam_epsilon"] <= 0:
@@ -74,6 +90,7 @@ def train(config):
         weight_decay=0,
     )
     history, best = [], float("inf")
+    best_dice, best_epoch = -1.0, None
     print(
         f"Training on {device}: {len(training.dataset)} train / "
         f"{len(validation.dataset)} val; {config['epochs']} epochs",
@@ -84,21 +101,25 @@ def train(config):
         started = time.perf_counter()
         model.train()
         total_loss, correct, pixels = 0.0, 0, 0
+        total_bce = 0.0
         for x, y in training:
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad(set_to_none=True)
             logits = model(x)
-            loss = F.binary_cross_entropy_with_logits(logits, y)
+            loss, bce = segmentation_loss(logits, y, dice_weight)
             loss.backward()
             optimizer.step()
             total_loss += loss.item() * y.numel()
+            if dice_weight:
+                total_bce += bce.item() * y.numel()
             correct += ((logits.detach() > 0) == y.bool()).sum().item()
             pixels += y.numel()
         validation_result = evaluate(model, validation, device)
         synchronize(device)
         row = dict(
             epoch=epoch,
-            train_bce=total_loss / pixels,
+            train_bce=(total_bce if dice_weight else total_loss) / pixels,
+            train_loss=total_loss / pixels,
             train_accuracy=correct / pixels,
             validation=validation_result,
             seconds=time.perf_counter() - started,
@@ -116,9 +137,17 @@ def train(config):
         if validation_result["bce"] < best:
             best = validation_result["bce"]
             torch.save(checkpoint, output / "best.pt")
+        current = validation_result["metrics"]["0.5"]["dice"]
+        if current > best_dice:
+            best_dice, best_epoch = current, epoch
+            if "dice_weight" in config:
+                # Reuse the stock strict loader without shipping optimizer state.
+                torch.save({k: v for k, v in checkpoint.items() if k != "optimizer"},
+                           output / "best-dice.pt")
         write_json(output / "history.json", history)
         print(
             f"Epoch {epoch:02d}/{config['epochs']}: train BCE={row['train_bce']:.6f} "
+            f"loss={row['train_loss']:.6f} Dice@0.5={current:.6f} "
             f"val BCE={validation_result['bce']:.6f} "
             f"acc={validation_result['metrics']['0.5']['accuracy']:.6f} "
             f"Dice@0.4={validation_result['metrics']['0.4']['dice']:.6f} "
@@ -137,6 +166,8 @@ def train(config):
             validation=history[-1]["validation"],
             total_epoch_seconds=sum(row["seconds"] for row in history),
             best_val_bce=best,
+            best_val_dice_at_050=best_dice,
+            best_dice_epoch=best_epoch,
         ),
     )
     return history

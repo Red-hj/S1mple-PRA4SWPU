@@ -23,6 +23,8 @@ def main(argv=None):
     training.add_argument("--output-dir")
     training.add_argument("--epochs", type=int)
     training.add_argument("--batch-size", type=int)
+    training.add_argument("--dice-weight", type=float,
+                          help="Q02: add weighted soft Dice to BCE and save best-dice.pt")
     training.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"))
     for command in ("evaluate", "predict", "benchmark"):
         sub = commands.add_parser(command)
@@ -60,7 +62,7 @@ def main(argv=None):
     elif args.command == "train":
         with open(args.config) as stream:
             config = json.load(stream)
-        for key in ("data_dir", "output_dir", "epochs", "batch_size", "device"):
+        for key in ("data_dir", "output_dir", "epochs", "batch_size", "device", "dice_weight"):
             value = getattr(args, key)
             if value is not None:
                 config[key] = value
