@@ -4,6 +4,10 @@
 
 [分工与实验安排](docs/team-plan.md) · [官方赛题与评分规则](docs/competition.md) · [平台手册](docs/platform-baseline-handbook.pdf) · [官方资源包](https://github.com/ziyang22/PRA4SWPU/releases/latest)
 
+## 最终评测注意事项
+
+每轮由独立 Python 进程导入 `submission/main.py` 并调用 `main(input_path, output_path, device)`。完成推理、回传、写盘和关闭文件后，让函数正常返回。**提前退出即使返回码为 0 也判失败。** 计时到进程退出，包含加速卡上下文销毁。详见[官方补充公告](docs/competition.md#官方补充公告--评测进程与退出计时)。
+
 ## 第一轮任务
 
 | 成员 | 负责范围 | 第一份交付 | 建议分支 |
