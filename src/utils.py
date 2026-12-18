@@ -85,7 +85,7 @@ def load_checkpoint(path, backend, device):
     from model import UNet
 
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
-    model = UNet(backend=backend)
+    model = UNet(backend=backend, decoder=checkpoint.get("config", {}).get("decoder", "concat"))
     model.load_state_dict(checkpoint["model"], strict=True)
     return model.to(device).eval(), checkpoint
 

@@ -27,8 +27,12 @@ from utils import (
 
 def loader(config, split, batch_size=None, normalize_test=False):
     dataset = SeismicDataset(config["data_dir"], split, config["split_index"], normalize_test)
+    generator = None
+    if "decoder" in config and split == "train":
+        generator = torch.Generator().manual_seed(config["seed"])
     return DataLoader(
         dataset,
+        generator=generator,
         batch_size=batch_size or config["batch_size"],
         shuffle=split == "train",
         num_workers=0,
@@ -81,7 +85,8 @@ def train(config):
     write_json(output / "environment.json", environment)
     write_json(output / "data.json", data_summary)
     training, validation = loader(config, "train"), loader(config, "val")
-    model = UNet().to(device)
+    model = UNet(decoder=config.get("decoder", "concat"),
+                 init_seed=config["seed"] if "decoder" in config else None).to(device)
     optimizer = torch.optim.Adam(
         model.parameters(),
         lr=config["learning_rate"],
@@ -140,7 +145,7 @@ def train(config):
         current = validation_result["metrics"]["0.5"]["dice"]
         if current > best_dice:
             best_dice, best_epoch = current, epoch
-            if "dice_weight" in config:
+            if "dice_weight" in config or "decoder" in config:
                 # Reuse the stock strict loader without shipping optimizer state.
                 torch.save({k: v for k, v in checkpoint.items() if k != "optimizer"},
                            output / "best-dice.pt")
