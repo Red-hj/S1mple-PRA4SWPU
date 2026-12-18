@@ -1,0 +1,10 @@
+--- a/submission/main.py
++++ b/submission/main.py
+@@ -28,6 +28,6 @@
+             x = np.stack([normalize_image(image) for image in batch])[:, None]
+             probabilities = model(torch.from_numpy(x).to(device)).sigmoid()
+             masks[offset : offset + len(batch)] = (
+-                (probabilities[:, 0] > 0.5).to("cpu", dtype=torch.uint8).numpy()
++                (probabilities[:, 0] > 0.25).to("cpu", dtype=torch.uint8).numpy()
+             )
+     np.save(output_path, masks, allow_pickle=False)

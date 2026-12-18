@@ -1,0 +1,15 @@
+--- a/submission/main.py
++++ b/submission/main.py
+@@ -27,7 +27,11 @@
+             batch = images[offset : offset + BATCH_SIZE]
+             x = np.stack([normalize_image(image) for image in batch])[:, None]
+             probabilities = model(torch.from_numpy(x).to(device)).sigmoid()
++            pool = torch.nn.functional.max_pool2d
++            peak = pool(probabilities, (1, 17), stride=1, padding=(0, 8))
++            peak = pool(peak, (17, 1), stride=1, padding=(8, 0))
++            keep = (probabilities[:, 0] > 0.25) & (peak[:, 0] > 0.50)
+             masks[offset : offset + len(batch)] = (
+-                (probabilities[:, 0] > 0.5).to("cpu", dtype=torch.uint8).numpy()
++                keep.to("cpu", dtype=torch.uint8).numpy()
+             )
+     np.save(output_path, masks, allow_pickle=False)
