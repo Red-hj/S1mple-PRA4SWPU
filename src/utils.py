@@ -1,4 +1,4 @@
-"""Metrics, eager plotting imports, device selection and checkpoint helpers."""
+"""Metrics, plotting, device selection and checkpoint helpers."""
 
 import json
 import platform
@@ -8,12 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import matplotlib
 import numpy as np
 import torch
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 
 def resolve_device(name):
@@ -151,6 +147,15 @@ def prediction_error_rgb(prediction: np.ndarray, label: np.ndarray) -> np.ndarra
     return rgb
 
 
+def _load_pyplot():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
 def plot_prediction_grid(
     images: np.ndarray,
     predictions: np.ndarray,
@@ -169,6 +174,7 @@ def plot_prediction_grid(
     if len(indices) != len(images):
         raise ValueError("One display index required per image")
     predictions, labels = _binary_mask(predictions), _binary_mask(labels)
+    plt = _load_pyplot()
     fig, axes = plt.subplots(len(images), 3, figsize=(10, 3 * len(images)), squeeze=False)
     try:
         for row, (image, prediction, label, index) in enumerate(
@@ -209,6 +215,7 @@ def plot_predictions(model, dataset, device, path, threshold=0.4):
             np.stack(images), np.stack(predictions), np.stack(labels), path, indices
         )
         return
+    plt = _load_pyplot()
     fig, axes = plt.subplots(len(indices), 3, figsize=(10, 3 * len(indices)), squeeze=False)
     for row, index in enumerate(indices):
         sample = dataset[index]
@@ -230,6 +237,7 @@ def plot_predictions(model, dataset, device, path, threshold=0.4):
 
 
 def plot_history(history, path):
+    plt = _load_pyplot()
     fig, axes = plt.subplots(1, 3, figsize=(14, 4))
     epochs = [row["epoch"] for row in history]
     axes[0].plot(epochs, [row["train_bce"] for row in history], label="train")
