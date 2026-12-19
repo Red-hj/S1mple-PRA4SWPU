@@ -71,7 +71,9 @@ def main():
             from main import BATCH_SIZE, SEED
         gpu = a.device != "cpu"
         if gpu:
-            torch.cuda.reset_peak_memory_stats(a.device)
+            with timer("accelerator_init"):
+                torch.cuda.init()
+                torch.cuda.reset_peak_memory_stats(a.device)
         def sync():
             if gpu:
                 torch.cuda.synchronize(a.device)
