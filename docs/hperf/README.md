@@ -34,6 +34,13 @@ sbatch run_hperf.slurm <R15A.zip 路径> <官方 data.npy 路径>
 | `mhsa40` | 新核 `mhsa_rel2d_hd40_kernel`：hd=40、n_tok=64 编译期常量 + `#pragma unroll`，`q_vec/acc_v` 留寄存器；K/V 整块（40×64×2=20KB）进 LDS，wave 内广播读；仅 `heads==4 && hd==40 && b_tok==64` 走新核，否则回退原核 | mhsa 3.81ms → 预计 <1ms |
 | `lin8` | 新核 `conv1x1_linear8_kernel` / `conv1x1_res_relu8_kernel`：每线程 8 个输出通道（输入读 1 次复用 8 次），256 线程块 = 4 组 × 64 个空间位；仅 `b_tok==64` 且 `co % 32 == 0` 走新核 | qkv 2.68ms + res（未单列）各省约 1–2ms |
 
+### 补丁作用范围（重要）
+
+`R15A.zip` 里 `submission/main.py` 与 `submission/build_kernel.py` **各自带一份 `Q11_KERNEL_SRC`**；BW A/B 框架会把候选 patch 同时套到这两份源码上，再由 `build_kernel.py hip` 编译 `device.bin`。因此：
+
+- 内核类 patch（`s1g/s2g/mhsa40/lin8`）在 `main.py` 上做两件事：在 `Q11_KERNEL_SRC` 的 `// Global 8x8 Multi-Head` 前注入新核 + 改 `run_buffers` 的 `acc.func`/`acc.launch`；在 `build_kernel.py` 上只做注入新核（保证新核真的编进 `device.bin`）。两者都可重复施加（幂等）。
+- `trim` 只改运行时 `main.py`；对 `build_kernel.py` 原样返回（`build_kernel.py` 不进运行时 import）。
+
 ### 逐位一致性做法
 
 所有新核保留原核的逐输出累加顺序与表达式文本：`ic` 升序、`sum[k][j] += a0*w0 + a1*w1 + ... + a8*w8`（左结合、9 项树形不变）、`bias` 初值相同；`mhsa40` 的 `dot` 按 `d=0..39` 顺序、`ki` 升序、`expf(m_val-score)` 与 rescale 分支逐行同原核；`lin8` 为 `acc = b[oc]` 后按 `ic` 升序 `acc += x*weight`，res 版再 `acc + res` 后 ReLU。`s1g/s2g` 的越界零值与原 LDS tile 的 0.0f 等价。
@@ -45,6 +52,7 @@ sbatch run_hperf.slurm <R15A.zip 路径> <官方 data.npy 路径>
 - patch 施加成功、幂等、`compile()` 通过；5 个叠加后仍通过。
 - numpy 线程映射/窗口公式对拍：s1 尺寸 128×128、17×13、16×16、33×32；s2 输入 128×128、34×26、32×32、64×64，含边界与像素覆盖率检查。
 - **本地 CUDA 端到端 400 张：`s1g`、`s2g`、`mhsa40`、`lin8`、四者合并、`trim`+四者合并，输出掩码与冻结 R15A 逐像素差异均为 0**（Dice 0.699589 一致）。
+- **按 BW 实际流程复验**：patch 同时套到 `main.py` 与 `build_kernel.py`（`fn(build_kernel) == 直接注入` 逐字节相等）；`all4` 与 `trim+all4` 用新 `build_kernel.py` 重新编译 CUDA `device.bin`（187040 B）→ 跑 400 张 → 差异 0。
 - 本地进程内重复计时（6 次取后 5 次最小/中位，毫秒）：orig 211.4 / 218.1；s1g 208.3 / 210.8；s2g 203.1 / 204.8；mhsa40 194.8 / 197.5；lin8 196.3 / 199.0；四者合并 203.9 / 206.3。噪声大、RTX 4060 与 DCU 差异大，**只说明方向不为负，收益必须在 BW 同卡 A/B 上判定**。
 
 未做 / 待测：

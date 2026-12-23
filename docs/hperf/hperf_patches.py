@@ -290,26 +290,30 @@ def _insert_kernels(s, text):
 
 
 def patch_s1g(src):
-    if "def run_buffers(" not in src or "conv3x3_s1_relu_g_kernel" in src:
+    if "conv3x3_s1_relu_g_kernel" in src:
         return src
-    s = _once(src, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
-              '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
-              '    k_s1g = acc.func(b"conv3x3_s1_relu_g_kernel")\n')
-    s = _once(s, '            acc.launch(\n                k_s1,\n                (tx * ty, (co + 15) // 16, nv),\n',
-              '            acc.launch(\n                k_s1g,\n                (tx * ty, (co + 15) // 16, nv),\n')
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n',
+                  '    k_s1 = acc.func(b"conv3x3_s1_relu_kernel")\n'
+                  '    k_s1g = acc.func(b"conv3x3_s1_relu_g_kernel")\n')
+        s = _once(s, '            acc.launch(\n                k_s1,\n                (tx * ty, (co + 15) // 16, nv),\n',
+                  '            acc.launch(\n                k_s1g,\n                (tx * ty, (co + 15) // 16, nv),\n')
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, S1G_KERNEL)
 
 
 def patch_s2g(src):
-    if "def run_buffers(" not in src or "conv3x3_s2_relu_g_kernel" in src:
+    if "conv3x3_s2_relu_g_kernel" in src:
         return src
-    s = _once(src, '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n',
-              '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n'
-              '    k_s2g = acc.func(b"conv3x3_s2_relu_g_kernel")\n')
-    s = _once(s, '            acc.launch(\n                k_s2,\n                (tx * ty, (co + 15) // 16, nv),\n',
-              '            acc.launch(\n                k_s2g,\n                (tx * ty, (co + 15) // 16, nv),\n')
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n',
+                  '    k_s2 = acc.func(b"conv3x3_s2_relu_kernel")\n'
+                  '    k_s2g = acc.func(b"conv3x3_s2_relu_g_kernel")\n')
+        s = _once(s, '            acc.launch(\n                k_s2,\n                (tx * ty, (co + 15) // 16, nv),\n',
+                  '            acc.launch(\n                k_s2g,\n                (tx * ty, (co + 15) // 16, nv),\n')
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, S2G_KERNEL)
 
 
@@ -365,13 +369,15 @@ MHSA_NEW = '''            if heads == 4 and hd == 40 and b_tok == 64:
 
 
 def patch_mhsa40(src):
-    if "def run_buffers(" not in src or "mhsa_rel2d_hd40_kernel" in src:
+    if "mhsa_rel2d_hd40_kernel" in src:
         return src
-    s = _once(src, '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n',
-              '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n'
-              '    k_mhsa40 = acc.func(b"mhsa_rel2d_hd40_kernel")\n')
-    s = _once(s, MHSA_OLD, MHSA_NEW)
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n',
+                  '    k_mhsa = acc.func(b"mhsa_rel2d_kernel")\n'
+                  '    k_mhsa40 = acc.func(b"mhsa_rel2d_hd40_kernel")\n')
+        s = _once(s, MHSA_OLD, MHSA_NEW)
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, MHSA40_KERNEL)
 
 
@@ -484,25 +490,27 @@ RES_NEW = '''            if b_tok == 64 and c5 % 32 == 0:
 
 
 def patch_lin8(src):
-    if "def run_buffers(" not in src or "conv1x1_linear8_kernel" in src:
+    if "conv1x1_linear8_kernel" in src:
         return src
-    s = _once(src, '    k_lin = acc.func(b"conv1x1_linear_kernel")\n',
-              '    k_lin = acc.func(b"conv1x1_linear_kernel")\n'
-              '    k_lin8 = acc.func(b"conv1x1_linear8_kernel")\n'
-              '    k_res8 = acc.func(b"conv1x1_res_relu8_kernel")\n')
-    s = _once(s, LIN_OLD, LIN_NEW)
-    s = _once(s, RES_OLD, RES_NEW)
-    compile(s, "hperf_patched", "exec")
+    s = src
+    if "def run_buffers(" in s:
+        s = _once(s, '    k_lin = acc.func(b"conv1x1_linear_kernel")\n',
+                  '    k_lin = acc.func(b"conv1x1_linear_kernel")\n'
+                  '    k_lin8 = acc.func(b"conv1x1_linear8_kernel")\n'
+                  '    k_res8 = acc.func(b"conv1x1_res_relu8_kernel")\n')
+        s = _once(s, LIN_OLD, LIN_NEW)
+        s = _once(s, RES_OLD, RES_NEW)
+        compile(s, "hperf_patched", "exec")
     return _insert_kernels(s, LIN8_KERNEL)
 
 
-def load_r15a_src(zip_path=None):
+def load_r15a_src(zip_path=None, member="submission/main.py"):
     zip_path = zip_path or os.environ.get("R15A_ZIP") or "R15A.zip"
     raw = open(zip_path, "rb").read()
     if hashlib.sha256(raw).hexdigest() != R15A_SHA:
         raise ValueError("wrong frozen R15A.zip")
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
-        return z.read("submission/main.py").decode("utf8")
+        return z.read(member).decode("utf8")
 
 
 def self_test():
@@ -626,6 +634,22 @@ def self_test():
     assert comb.count("conv3x3_s1_relu_g_kernel") >= 1
     compile(comb, "combo", "exec")
     print("combined patch OK  bytes %d" % len(comb))
+
+    # --- build-time source (build_kernel.py holds its own copy of Q11_KERNEL_SRC):
+    # kernel-source patches must inject the new kernels there too, launch edits stay main-only.
+    bk = load_r15a_src(member="submission/build_kernel.py")
+    assert "def run_buffers(" not in bk
+    bcomb = bk
+    for fn in (host_trim.patch_trim, patch_lin8, patch_mhsa40, patch_s2g, patch_s1g):
+        bcomb = fn(bcomb)
+    assert host_trim.patch_trim(bk) == bk, "trim must not touch build_kernel.py"
+    for k in ("conv3x3_s1_relu_g_kernel", "conv3x3_s2_relu_g_kernel",
+              "mhsa_rel2d_hd40_kernel", "conv1x1_linear8_kernel", "conv1x1_res_relu8_kernel"):
+        assert k in bcomb, k
+    for fn in (patch_lin8, patch_mhsa40, patch_s2g, patch_s1g):
+        assert fn(bcomb) == bcomb, "not idempotent on build_kernel"
+    compile(bcomb, "build_kernel_patched", "exec")
+    print("build_kernel injection OK  bytes %d -> %d" % (len(bk), len(bcomb)))
 
 
 if __name__ == "__main__":

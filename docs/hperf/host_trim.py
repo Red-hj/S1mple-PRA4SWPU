@@ -127,6 +127,9 @@ def _once(s, a, b):
 
 
 def patch_trim(src):
+    # Only the runtime entry module needs trimming; build-time sources (build_kernel.py etc.) pass through.
+    if "def read_nhw(" not in src or "def run_buffers(" not in src:
+        return src
     if "def _parse_npy_header" in src:
         return src
     s = _once(src, "from pathlib import Path\n", "")
