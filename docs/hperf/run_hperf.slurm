@@ -5,7 +5,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=dcu:1
 #SBATCH --mem=14G
-#SBATCH --time=00:08:00
+#SBATCH --time=00:15:00
 #SBATCH --job-name=r15-hperf1
 #SBATCH --output=r15-hperf1-%j.log
 set -euo pipefail

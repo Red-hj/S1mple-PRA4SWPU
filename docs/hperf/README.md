@@ -57,7 +57,7 @@ sbatch run_hperf.slurm <R15A.zip 路径> <官方 data.npy 路径>
 
 未做 / 待测：
 
-- BW 同卡 5 组掩码校验（val320 / speed400 / tail399 / tail401 / unaligned17）与 8 对 AB/BA 计时：待 `run_hperf.slurm` 跑完填入。
+- BW 同卡 5 组掩码校验与 8 对 AB/BA 计时：hperf2 已回填（见上节，`trim_slim` 有效、`trim_slim_all4` 变慢）；hperf1 作业 1509443 待回填。
 - DCU（gfx936）上 `s1g/s2g` 是否真的摆脱延迟瓶颈：待测。若 `s1g/s2g` 掩码一致但收益很小，说明 tiled 版的瓶颈不在屏障，需要转向寄存器分块（多像素×多输出通道外积）方向。
 
 ## hperf2：宿主侧 slim 候选（单独一个包 / job）
@@ -69,7 +69,24 @@ sbatch run_hperf.slurm <R15A.zip 路径> <官方 data.npy 路径>
 | `trim_slim` | `host_trim` + 删运行时 `Q11_KERNEL_SRC` 字面量（`KERNEL_SRC=""`）+ 去 `run_buffers` 末尾 `acc.free(slab)` | AOT 下 `device.bin` 才是真正内核来源，字面量只是 `import main` 时的解析负担；no-free 让驱动在进程退出时回收 slab（仍符合“进程自行退出”的计时口径，是否有收益以同卡 A/B 为准） |
 | `trim_slim_all4` | 上面 + `s1g/s2g/mhsa40/lin8` | 一次量到全部叠加的总收益 |
 
-守卫原因：A/B 框架会把 patch 同时套到 `main.py` 与 `build_kernel.py`，而 `build_kernel.py` 必须保留 `Q11_KERNEL_SRC` 才能编译 `device.bin`。`hperf_slim.py` 只对含 `def read_nhw(` 且含 `def run_buffers(` 的运行时模块执行 drop-literal / no-free，`build_kernel.py` 原样返回；all4 的内核注入照常在两边都做。本地 CUDA（RTX 4060）按同流程重编并跑 400 张，`trim_slim`、`trim_slim_all4` 掩码差异均为 0。DCU 上的掩码校验与计时**待测**。
+守卫原因：A/B 框架会把 patch 同时套到 `main.py` 与 `build_kernel.py`，而 `build_kernel.py` 必须保留 `Q11_KERNEL_SRC` 才能编译 `device.bin`。`hperf_slim.py` 只对含 `def read_nhw(` 且含 `def run_buffers(` 的运行时模块执行 drop-literal / no-free，`build_kernel.py` 原样返回；all4 的内核注入照常在两边都做。本地 CUDA（RTX 4060）按同流程重编并跑 400 张，`trim_slim`、`trim_slim_all4` 掩码差异均为 0。DCU 实测见下节。
+
+## BW 实测结果（DCU 同卡 A/B，compare_multi 框架）
+
+### hperf2 作业 1508439（节点 a02r1n9，报告 `r15-hperf2-1508439.json`）
+
+| 候选 | 掩码差异（5 组全 0） | 原臂均值 ms | 候选均值 ms | 中位配对节省 ms | 配对更快 |
+| --- | --- | --- | --- | --- | --- |
+| `trim_slim` | 0 / 0 / 0 / 0 / 0 | 313.183 | 270.360 | 34.650 | 16/16 |
+| `trim_slim_all4` | 0 / 0 / 0 / 0 / 0 | 303.760 | 372.071 | -67.761 | 0/16 |
+
+- `trim_slim`（trim + 删运行时内核字面量 + nofree）在 DCU 上掩码零差异，端到端较同作业原臂快约 13.7%，16 次配对节省全部为正。
+- `trim_slim_all4`（再叠 `s1g/s2g/mhsa40/lin8`）掩码零差异，但中位反而慢 67.76ms、16 对全负：四核在 DCU 上叠加为负收益；四核各自的单独收益由 hperf1 作业单独探针，结果待回填。
+- 计时口径：独立新进程启动到 `main()` 正常返回、输出关闭、进程自行退出；8 对平衡 AB/BA、正反两个方向共 16 次配对。表内绝对时间为该作业原臂，非正式 E00 加速比。
+
+### hperf1（`trim / s1g / s2g / mhsa40 / lin8` 单独探针）
+
+作业 1509443，结果待回填。
 
 ## 给 HSA 直连（ab4/ab5）的旁注（未验证，供排查）
 
