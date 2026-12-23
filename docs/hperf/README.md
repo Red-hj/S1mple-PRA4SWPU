@@ -60,6 +60,17 @@ sbatch run_hperf.slurm <R15A.zip 路径> <官方 data.npy 路径>
 - BW 同卡 5 组掩码校验（val320 / speed400 / tail399 / tail401 / unaligned17）与 8 对 AB/BA 计时：待 `run_hperf.slurm` 跑完填入。
 - DCU（gfx936）上 `s1g/s2g` 是否真的摆脱延迟瓶颈：待测。若 `s1g/s2g` 掩码一致但收益很小，说明 tiled 版的瓶颈不在屏障，需要转向寄存器分块（多像素×多输出通道外积）方向。
 
+## hperf2：宿主侧 slim 候选（单独一个包 / job）
+
+文件：`slim_entry.py`（来自 local-bench 会话的提案，原样）、`hperf_slim.py`（加守卫的封装）、`run_hperf2.py`、`run_hperf2.slurm`；与 `compare_multi.py`、`hsa_engine.cpp`、`hperf_patches.py`、`host_trim.py` 同层解压后 `sbatch run_hperf2.slurm <R15A.zip> <data.npy>`。
+
+| 候选 | 改动 | 说明 |
+| --- | --- | --- |
+| `trim_slim` | `host_trim` + 删运行时 `Q11_KERNEL_SRC` 字面量（`KERNEL_SRC=""`）+ 去 `run_buffers` 末尾 `acc.free(slab)` | AOT 下 `device.bin` 才是真正内核来源，字面量只是 `import main` 时的解析负担；no-free 让驱动在进程退出时回收 slab（仍符合“进程自行退出”的计时口径，是否有收益以同卡 A/B 为准） |
+| `trim_slim_all4` | 上面 + `s1g/s2g/mhsa40/lin8` | 一次量到全部叠加的总收益 |
+
+守卫原因：A/B 框架会把 patch 同时套到 `main.py` 与 `build_kernel.py`，而 `build_kernel.py` 必须保留 `Q11_KERNEL_SRC` 才能编译 `device.bin`。`hperf_slim.py` 只对含 `def read_nhw(` 且含 `def run_buffers(` 的运行时模块执行 drop-literal / no-free，`build_kernel.py` 原样返回；all4 的内核注入照常在两边都做。本地 CUDA（RTX 4060）按同流程重编并跑 400 张，`trim_slim`、`trim_slim_all4` 掩码差异均为 0。DCU 上的掩码校验与计时**待测**。
+
 ## 给 HSA 直连（ab4/ab5）的旁注（未验证，供排查）
 
 1. 若报 `Input must contain finite values`：该标志只由 `zscore_prep_kernel` 写 `err_flag[0]`，来自 `d_raw` 内容或 `d_err` 初值。先用最小 smoke 确认 `hsa_memory_copy` 对普通 ctypes/bytearray 宿主指针的 h2d/d2h 真实生效；再核对 `unpack` 核 kernarg 拷贝长度（`ksize` 与打包 `off` 及尾部对齐字节）和 `zero_i32` 的目标偏移。
