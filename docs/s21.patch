@@ -1,0 +1,63 @@
+--- a/submission/main.py
++++ b/submission/main.py
+@@ -6,17 +6,53 @@
+ SEED = 12345
+ 
+ 
++def _initialize_rocblas() -> bool:
++    import ctypes
++
++    try:
++        hip = ctypes.CDLL("libgalaxyhip.so.5")
++        blas = ctypes.CDLL("librocblas.so.4")
++        select_device = hip.hipSetDevice
++        initialize = blas.rocblas_initialize
++    except (OSError, AttributeError):
++        return False
++
++    select_device.argtypes = [ctypes.c_int]
++    select_device.restype = ctypes.c_int
++    initialize.argtypes = []
++    initialize.restype = None
++    if select_device(0) != 0:
++        return False
++    initialize()
++    return True
++
++
+ def main(input_path: str, output_path: str, device: str) -> None:
+-    import random
++    startup = None
++    if str(device) == "cuda:0":
++        from threading import Thread
+ 
+-    import numpy as np
+-    import torch
++        startup = Thread(target=_initialize_rocblas, name="rocblas-init")
++        try:
++            startup.start()
++        except RuntimeError:
++            startup = None
+ 
+-    from data import normalize_image
+-    from utils import load_checkpoint
++    try:
++        import random
+ 
+-    # Read all input only inside the timed process; labels are never supplied.
+-    images = np.load(input_path, allow_pickle=False)
++        import numpy as np
++        import torch
++
++        from data import normalize_image
++        from utils import load_checkpoint
++
++        # Read all input only inside the timed process; labels are never supplied.
++        images = np.load(input_path, allow_pickle=False)
++    finally:
++        if startup is not None:
++            startup.join()
++
+     random.seed(SEED)
+     np.random.seed(SEED)
+     torch.manual_seed(SEED)
